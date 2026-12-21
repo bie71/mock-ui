@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { escapeHtml, highlightJson, looksLikeJson, tryParseJson } from '../lib/jsonHighlight';
 
 const props = withDefaults(
@@ -19,6 +19,16 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:modelValue', value: string): void;
 }>();
+
+const isFullscreen = ref(false);
+const editorHeight = computed(() => (isFullscreen.value ? '100vh' : props.height));
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && isFullscreen.value) isFullscreen.value = false;
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const preRef = ref<HTMLPreElement | null>(null);
@@ -75,7 +85,7 @@ function formatJson(): void {
 </script>
 
 <template>
-  <div class="vscode-editor" :style="{ height }">
+  <div class="vscode-editor" :class="{ fullscreen: isFullscreen }" :style="{ height: editorHeight }">
     <div class="vscode-tabbar">
       <span class="vscode-dots" aria-hidden="true">
         <i class="dot dot-red"></i>
@@ -89,6 +99,14 @@ function formatJson(): void {
       <span class="vscode-spacer"></span>
       <span class="json-status-pill" :class="status.cls">{{ status.label }}</span>
       <span class="vscode-meta">{{ lineCount }} lines</span>
+      <button
+        type="button"
+        class="vscode-format-btn"
+        :title="isFullscreen ? 'Keluar fullscreen (Esc)' : 'Fullscreen editor'"
+        @click="isFullscreen = !isFullscreen"
+      >
+        {{ isFullscreen ? 'Exit Fullscreen' : 'Fullscreen' }}
+      </button>
       <button
         v-if="isJsonMode && parsed.valid"
         type="button"
@@ -134,6 +152,14 @@ function formatJson(): void {
   border-radius: 8px;
   overflow: hidden;
   font-family: var(--mono);
+}
+
+.vscode-editor.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  border: 0;
+  border-radius: 0;
 }
 
 .vscode-tabbar {
