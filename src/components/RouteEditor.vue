@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { HTTP_CODES, codeColor } from '../lib/api';
+import JsonCodeEditor from './JsonCodeEditor.vue';
+import JsonCodeView from './JsonCodeView.vue';
 import {
   addResponse,
   config,
@@ -25,7 +27,9 @@ const headersText = ref('');
 const showTest = ref(false);
 const testStatus = ref('');
 const testStatusColor = ref('#94a3b8');
+const testReqText = ref('');
 const testBody = ref('');
+const testRespHeaders = ref('');
 
 const route = selectedRoute;
 const resp = selectedResponse;
@@ -60,7 +64,9 @@ function resetTransient(): void {
   customMode.value = false;
   showTest.value = false;
   testStatus.value = '';
+  testReqText.value = '';
   testBody.value = '';
+  testRespHeaders.value = '';
   syncHeadersFromResp();
 }
 
@@ -123,9 +129,9 @@ function onLabelInput(e: Event): void {
   markDirty();
 }
 
-function onBodyInput(e: Event): void {
+function onBodyUpdate(value: string): void {
   if (!resp.value) return;
-  resp.value.body = (e.target as HTMLTextAreaElement).value;
+  resp.value.body = value;
   markDirty();
 }
 
@@ -184,16 +190,27 @@ async function testLive(): Promise<void> {
   showTest.value = true;
   testStatus.value = 'Mengirim...';
   testStatusColor.value = '#94a3b8';
+  testReqText.value = '';
   testBody.value = '';
+  testRespHeaders.value = '';
+
+  const method = route.value.method.toUpperCase();
+  const endpoint = route.value.endpoint.replace(/^\/+/, '');
+  const base = import.meta.env.DEV ? '/_mock/' : '/';
+  const url = base + endpoint;
+
+  testReqText.value = `${method} /${endpoint} HTTP/1.1\nHost: ${window.location.host}\nAccept: */*`;
+
   const t0 = performance.now();
   try {
-    const base = import.meta.env.DEV ? '/_mock/' : '/';
-    const url = base + route.value.endpoint.replace(/^\/+/, '');
-    const res = await fetch(url, { method: route.value.method.toUpperCase() });
+    const res = await fetch(url, { method });
     const txt = await res.text();
     const ms = Math.round(performance.now() - t0);
     testStatus.value = `${res.status} ${res.statusText} (${ms}ms)`;
     testStatusColor.value = codeColor(res.status);
+    testRespHeaders.value = Array.from(res.headers.entries())
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n');
     try {
       testBody.value = JSON.stringify(JSON.parse(txt), null, 2);
     } catch {
@@ -341,13 +358,11 @@ async function testLive(): Promise<void> {
 
         <div class="field">
           <label>Response Body (JSON / Text)</label>
-          <textarea
-            id="ed-body"
-            class="ta ta-body"
-            spellcheck="false"
-            :value="resp.body || ''"
-            @input="onBodyInput"
-          ></textarea>
+          <JsonCodeEditor
+            :model-value="resp.body || ''"
+            placeholder="Tulis response body di sini (JSON / text)..."
+            @update:model-value="onBodyUpdate"
+          />
         </div>
 
         <div class="field" style="margin-bottom: 0">
@@ -365,17 +380,33 @@ async function testLive(): Promise<void> {
       </div>
 
       <div v-if="showTest" id="test-result-card" class="card" style="display: block">
-        <div class="row" style="justify-content: space-between; margin-bottom: 0.5rem">
+        <div class="row" style="justify-content: space-between; margin-bottom: 0.65rem">
           <strong>Live Test Result</strong>
           <span id="test-status" class="mono" style="font-size: 0.82rem; font-weight: 700" :style="{ color: testStatusColor }">
             {{ testStatus }}
           </span>
         </div>
-        <pre
-          id="test-body"
-          class="mono"
-          style="white-space: pre-wrap; font-size: 0.8rem; max-height: 260px; overflow: auto; color: #cbd5e1"
-        >{{ testBody }}</pre>
+        <div class="test-grid">
+          <JsonCodeView
+            filename="request.http"
+            :value="testReqText"
+            highlight="off"
+            placeholder="Belum ada request..."
+            max-height="240px"
+          />
+          <div class="test-resp">
+            <JsonCodeView
+              filename="response.json"
+              :value="testBody"
+              placeholder="Belum ada response..."
+              max-height="240px"
+            />
+            <details v-if="testRespHeaders" class="test-headers">
+              <summary>Response Headers</summary>
+              <pre>{{ testRespHeaders }}</pre>
+            </details>
+          </div>
+        </div>
       </div>
     </template>
   </main>
