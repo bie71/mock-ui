@@ -14,9 +14,11 @@ Web UI pengelola Mockoon (`mock.idebox.my.id/_ui/`) — versi lokal yang bisa di
 ## Prasyarat
 
 - Bun (`bun --version`)
-- Podman (rootless, untuk PostgreSQL & Mockoon lokal)
-- Binary `idebox-api` di `../idebox-api/target/release/idebox-api`
-  (build: `cd ../idebox-api && cargo build --release`)
+- Podman (rootless)
+- Stack lokal `idebox-api` yang sudah ada: container `idebox-api-local` + PostgreSQL `idebox-db`
+  (network `idebox-local` + alias `db`, volume `idebox-local-pgdata`, port `127.0.0.1:5432`, `idebox`/`secret`, db `idebox`)
+  — atau binary `../idebox-api/target/release/idebox-api` sebagai fallback (tetap memakai DB bersama yang sama)
+- `mockoon-ui` **tidak punya database sendiri**; auth memakai database bersama milik `idebox-api`
 
 ## Setup awal
 
@@ -27,7 +29,7 @@ cp .env.example .env
 # seed data mockoon dari VPS (read-only) -> data/mockoon.json
 bash dev/seed.sh
 
-# nyalakan Postgres + idebox-api + Mockoon lokal
+# nyalakan stack bersama (Postgres `idebox-db` + `idebox-api-local`) + Mockoon lokal
 bash dev/up.sh
 ```
 
@@ -47,8 +49,8 @@ bun run dev
 - UI (Vite + HMR): <http://127.0.0.1:5173/_ui/>
 - Backend Bun: <http://127.0.0.1:3002> (di-proxy oleh Vite di `/_ui`)
 - Mockoon lokal: <http://127.0.0.1:3001> (Test Live di-proxy lewat `/_mock`)
-- idebox-api lokal: <http://127.0.0.1:3100>
-- PostgreSQL lokal: `127.0.0.1:15432` (`idebox`/`idebox`, db `idebox`)
+- idebox-api lokal: <http://127.0.0.1:3100> (container `idebox-api-local`)
+- PostgreSQL bersama: `127.0.0.1:5432` (`idebox`/`secret`, db `idebox`, container `idebox-db`, alias `db`, volume `idebox-local-pgdata`)
 
 Perintah lain:
 
@@ -59,8 +61,9 @@ bun run typecheck
 bun test server
 bun run build        # hasil di dist/
 bun run start        # serve dist/ + API di 127.0.0.1:3002 (mode produksi lokal)
-bash dev/down.sh     # stop semua service lokal
-bash dev/down.sh --remove  # stop + hapus container/volume/network
+bash dev/down.sh     # stop Mockoon (+ idebox-api host jika fallback)
+bash dev/down.sh --stop-shared  # stop juga container shared idebox-db & idebox-api-local
+bash dev/down.sh --remove       # hapus container mockoon-local (DB bersama tidak disentuh)
 ```
 
 ## Struktur
@@ -78,9 +81,9 @@ src/
   types.ts
   style.css
 dev/
-  up.sh           # Postgres + idebox-api + Mockoon lokal + seed user
+  up.sh           # start Postgres shared `idebox-db` + idebox-api-local + Mockoon lokal + seed user
   down.sh
-  seed.sh         # scp data/mockoon.json dari VPS
+  seed.sh         # scp data/mockoon.json dari VPS (data mock, bukan DB)
 scripts/dev.ts    # jalankan server + vite bersamaan
 ```
 
