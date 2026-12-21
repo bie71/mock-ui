@@ -357,15 +357,6 @@ async function testLive(): Promise<void> {
         </div>
 
         <div class="field">
-          <label>Response Body (JSON / Text)</label>
-          <JsonCodeEditor
-            :model-value="resp.body || ''"
-            placeholder="Tulis response body di sini (JSON / text)..."
-            @update:model-value="onBodyUpdate"
-          />
-        </div>
-
-        <div class="field" style="margin-bottom: 0">
           <label>Response Headers (Key: Value per baris)</label>
           <textarea
             id="ed-headers"
@@ -376,6 +367,15 @@ async function testLive(): Promise<void> {
             :value="headersText"
             @input="onHeadersInput"
           ></textarea>
+        </div>
+
+        <div class="field" style="margin-bottom: 0">
+          <label>Response Body (JSON / Text)</label>
+          <JsonCodeEditor
+            :model-value="resp.body || ''"
+            placeholder="Tulis response body di sini (JSON / text)..."
+            @update:model-value="onBodyUpdate"
+          />
         </div>
       </div>
 
@@ -395,16 +395,16 @@ async function testLive(): Promise<void> {
             max-height="240px"
           />
           <div class="test-resp">
+            <details v-if="testRespHeaders" class="test-headers">
+              <summary>Response Headers</summary>
+              <pre>{{ testRespHeaders }}</pre>
+            </details>
             <JsonCodeView
               filename="response.json"
               :value="testBody"
               placeholder="Belum ada response..."
               max-height="240px"
             />
-            <details v-if="testRespHeaders" class="test-headers">
-              <summary>Response Headers</summary>
-              <pre>{{ testRespHeaders }}</pre>
-            </details>
           </div>
         </div>
       </div>
