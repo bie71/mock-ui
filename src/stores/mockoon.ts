@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { api, onUnauthorized } from '../lib/api';
+import { moveRouteInTreeData } from '../lib/tree';
 import type { ActiveUser, MockConfig, MockFolder, MockResponse, MockRoute, Session } from '../types';
 
 const emptySession = (): Session => ({ authenticated: false, user: null, role: null, permissions: null });
@@ -18,6 +19,7 @@ export const logsLoading = ref(false);
 export const saving = ref(false);
 export const activeUsers = ref<ActiveUser[]>([]);
 export const activeUsersOpen = ref(false);
+export const draggingRouteUuid = ref<string | null>(null);
 
 let presenceTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -141,6 +143,44 @@ export function moveRouteToFolder(routeUuid: string, targetFolderUuid: string): 
   } else {
     cfg.rootChildren.unshift({ type: 'route', uuid: routeUuid });
   }
+  markDirty();
+}
+
+export function moveRouteIntoContainer(routeUuid: string, targetFolderUuid: string): void {
+  const cfg = config.value;
+  if (!cfg) return;
+  ensureTreeArrays();
+  if (!moveRouteInTreeData(cfg.rootChildren!, cfg.folders || [], routeUuid, targetFolderUuid)) return;
+  if (targetFolderUuid) expandedFolders.value.add(targetFolderUuid);
+  markDirty();
+}
+
+export function moveRouteNextToRoute(
+  routeUuid: string,
+  targetRouteUuid: string,
+  position: 'before' | 'after'
+): void {
+  const cfg = config.value;
+  if (!cfg || routeUuid === targetRouteUuid) return;
+  ensureTreeArrays();
+  let folderUuid = '';
+  const inRoot = (cfg.rootChildren || []).some((c) => c.type === 'route' && c.uuid === targetRouteUuid);
+  if (!inRoot) {
+    const owner = (cfg.folders || []).find((f) =>
+      (f.children || []).some((c) => c.type === 'route' && c.uuid === targetRouteUuid)
+    );
+    if (!owner) return;
+    folderUuid = owner.uuid;
+  }
+  if (
+    !moveRouteInTreeData(cfg.rootChildren!, cfg.folders || [], routeUuid, folderUuid, {
+      uuid: targetRouteUuid,
+      position,
+    })
+  ) {
+    return;
+  }
+  if (folderUuid) expandedFolders.value.add(folderUuid);
   markDirty();
 }
 
@@ -276,6 +316,7 @@ export function selectRoute(uuid: string): void {
 
 export function resetState(): void {
   stopPresencePolling();
+  draggingRouteUuid.value = null;
   session.value = emptySession();
   config.value = null;
   selectedRouteUuid.value = null;

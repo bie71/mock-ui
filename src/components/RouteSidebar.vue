@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import FolderGroup from './FolderGroup.vue';
 import RouteItem from './RouteItem.vue';
 import type { MockFolder, MockRoute } from '../types';
@@ -7,7 +7,9 @@ import {
   addFolder,
   config,
   createRoute,
+  draggingRouteUuid,
   expandedFolders,
+  moveRouteIntoContainer,
   searchQuery,
   toast,
 } from '../stores/mockoon';
@@ -69,13 +71,29 @@ const rootRoutes = computed<MockRoute[]>(() => {
   const cfg = config.value;
   if (!cfg) return [];
   const q = searchQuery.value.trim().toLowerCase();
-  const rendered = new Set<string>();
+  const routeMap = new Map(cfg.routes.map((r) => [r.uuid, r]));
+  const inFolder = new Set<string>();
   (cfg.folders || []).forEach((fld) => {
     (fld.children || []).forEach((c) => {
-      if (c.type === 'route') rendered.add(c.uuid);
+      if (c.type === 'route') inFolder.add(c.uuid);
     });
   });
-  return cfg.routes.filter((r) => !rendered.has(r.uuid) && matchesRoute(r, q));
+  const ordered: MockRoute[] = [];
+  const seen = new Set<string>();
+  (cfg.rootChildren || []).forEach((c) => {
+    if (c.type !== 'route' || inFolder.has(c.uuid) || seen.has(c.uuid)) return;
+    const r = routeMap.get(c.uuid);
+    if (!r) return;
+    ordered.push(r);
+    seen.add(c.uuid);
+  });
+  cfg.routes.forEach((r) => {
+    if (!inFolder.has(r.uuid) && !seen.has(r.uuid)) {
+      ordered.push(r);
+      seen.add(r.uuid);
+    }
+  });
+  return ordered.filter((r) => matchesRoute(r, q));
 });
 
 const visibleCount = computed<number>(() => {
@@ -91,6 +109,29 @@ function onAddFolder(): void {
   if (!name || !name.trim()) return;
   addFolder(name.trim());
   toast(`Folder "${name.trim()}" dibuat!`);
+}
+
+const rootDragOver = ref(false);
+
+function onRootDragOver(e: DragEvent): void {
+  if (!draggingRouteUuid.value) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  rootDragOver.value = true;
+}
+
+function onRootDragLeave(e: DragEvent): void {
+  const el = e.currentTarget as HTMLElement;
+  if (!el.contains(e.relatedTarget as Node | null)) rootDragOver.value = false;
+}
+
+function onRootDrop(e: DragEvent): void {
+  const dragged = draggingRouteUuid.value;
+  if (!dragged) return;
+  e.preventDefault();
+  draggingRouteUuid.value = null;
+  rootDragOver.value = false;
+  moveRouteIntoContainer(dragged, '');
 }
 </script>
 
@@ -119,6 +160,17 @@ function onAddFolder(): void {
         :force-open="v.forceOpen"
       />
       <RouteItem v-for="r in rootRoutes" :key="r.uuid" :route="r" />
+      <div
+        v-if="draggingRouteUuid"
+        id="root-dropzone"
+        class="root-dropzone"
+        :class="{ active: rootDragOver }"
+        @dragover="onRootDragOver"
+        @dragleave="onRootDragLeave"
+        @drop="onRootDrop"
+      >
+        Lepas di sini untuk pindah ke Root (keluar dari folder)
+      </div>
     </div>
   </aside>
 </template>
