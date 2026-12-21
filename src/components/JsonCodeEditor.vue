@@ -11,7 +11,7 @@ const props = withDefaults(
   }>(),
   {
     placeholder: '',
-    height: '380px',
+    height: '480px',
     filename: 'response.json',
   }
 );
