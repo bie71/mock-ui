@@ -87,7 +87,52 @@ dev/
 scripts/dev.ts    # jalankan server + vite bersamaan
 ```
 
-## Catatan deploy ke VPS (nanti)
+## Auto deploy (GitHub Actions → GHCR → Podman Quadlet VPS)
+
+Workflow: `.github/workflows/deploy.yml`
+
+1. Push ke branch `main` (atau `workflow_dispatch`)
+2. Job `build-and-push`: `bun install --frozen-lockfile`, `bun run typecheck`, `bun test server`, build & push image `ghcr.io/bie71/mock-ui:latest` (+ `sha-<commit>`) ke GHCR
+3. Job `deploy-vps` (aktif jika secrets tersedia): salin `deploy/mockoon-ui.container` ke `/etc/containers/systemd/`, login GHCR di VPS, `podman pull`, `systemctl daemon-reload && systemctl restart mockoon-ui.service`, cek `systemctl is-active`, prune image lama
+
+### Secrets GitHub yang dibutuhkan
+
+Set di repo **Settings → Secrets and variables → Actions** (sama seperti repo `idebox-api` / `playground`):
+
+| Secret | Keterangan |
+|---|---|
+| `VPS_HOST` | IP/host VPS |
+| `VPS_SSH_KEY` | Private key SSH untuk root VPS |
+| `VPS_PORT` | opsional, default `20129` |
+| `VPS_USER` | opsional, default `root` |
+
+Jika `VPS_HOST` / `VPS_SSH_KEY` belum diisi, job deploy di-skip (build & push GHCR tetap jalan).
+
+### Setup VPS sekali jalan (sebelum deploy pertama)
+
+```bash
+# di VPS sebagai root, dari clone repo (atau copy folder deploy/)
+bash deploy/setup-vps.sh
+```
+
+Script ini:
+- membuat `/opt/containers/mockoon-ui/.env` dari `deploy/mockoon-ui.env.example`
+- backup & menghapus unit lama `/etc/systemd/system/mockoon-ui.service` (Node) ke `/opt/mockoon-ui-legacy-backup/` agar tidak bentrok dengan quadlet bernama sama
+- memasang `/etc/containers/systemd/mockoon-ui.container`
+- mengaktifkan `podman.socket` (dipakai `podman-remote` di dalam container untuk logs & restart `mockoon-myorbit`)
+
+### Konfigurasi VPS setelah migrasi
+
+- Service: quadlet `mockoon-ui.service` (container `mockoon-ui`, image `ghcr.io/bie71/mock-ui:latest`)
+- Port: `127.0.0.1:3002:3002` (Caddy `/_ui/*` → `127.0.0.1:3002` tidak berubah)
+- Network: `umami.network` (satu network dengan `idebox-api`, auth ke `http://idebox-api:3100`)
+- Volume: `/opt/mockoon:/opt/mockoon` (baca/tulis `mockoon.json` + `.bak`), `/run/podman/podman.sock:/run/podman/podman.sock`
+- Env: `/opt/containers/mockoon-ui/.env` (lihat `deploy/mockoon-ui.env.example`)
+- Container Mockoon produksi `mockoon-myorbit` tetap seperti sebelumnya (manual `podman run`, mount `/opt/mockoon:/data`)
+
+Rollback cepat: `systemctl disable --now mockoon-ui.service`, restore unit lama dari `/opt/mockoon-ui-legacy-backup/mockoon-ui.service` ke `/etc/systemd/system/`, `systemctl daemon-reload && systemctl start mockoon-ui.service` (file `/opt/mockoon-ui/{index.html,server.mjs,.env}` lama tidak dihapus).
+
+## Catatan deploy manual (tanpa container)
 
 1. `bun run build` → `dist/`
 2. Install Bun di VPS (`/usr/local/bin/bun`)

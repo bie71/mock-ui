@@ -1,0 +1,20 @@
+[Unit]
+Description=Mockoon Web UI Manager (Bun + Vue 3)
+After=network-online.target podman.socket
+Wants=network-online.target podman.socket
+
+[Container]
+Image=ghcr.io/bie71/mock-ui:latest
+ContainerName=mockoon-ui
+Network=umami.network
+PublishPort=127.0.0.1:3002:3002
+EnvironmentFile=/opt/containers/mockoon-ui/.env
+Volume=/opt/mockoon:/opt/mockoon
+Volume=/run/podman/podman.sock:/run/podman/podman.sock
+
+[Service]
+Restart=always
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
