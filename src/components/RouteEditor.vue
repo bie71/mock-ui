@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { HTTP_CODES, codeColor } from '../lib/api';
 import JsonCodeEditor from './JsonCodeEditor.vue';
 import JsonCodeView from './JsonCodeView.vue';
+import type { MockRule } from '../types';
 import {
   addResponse,
   config,
@@ -30,6 +31,29 @@ const testStatusColor = ref('#94a3b8');
 const testReqText = ref('');
 const testBody = ref('');
 const testRespHeaders = ref('');
+const testQuery = ref('');
+const testPathParams = ref<Record<string, string>>({});
+
+const RULE_TARGETS = [
+  { value: 'query', label: 'Query param' },
+  { value: 'params', label: 'Path param' },
+  { value: 'header', label: 'Header' },
+  { value: 'cookie', label: 'Cookie' },
+  { value: 'body', label: 'Body (JSON path)' },
+  { value: 'path', label: 'Request path' },
+  { value: 'method', label: 'Request method' },
+  { value: 'request_number', label: 'Request number' },
+];
+
+const RULE_OPERATORS = [
+  { value: 'equals', label: 'equals (=)' },
+  { value: 'regex', label: 'regex' },
+  { value: 'regex_i', label: 'regex (case-insensitive)' },
+  { value: 'array_includes', label: 'array includes' },
+  { value: 'null', label: 'null / tidak ada' },
+  { value: 'empty_array', label: 'array kosong' },
+  { value: 'valid_json_schema', label: 'valid JSON schema' },
+];
 
 const route = selectedRoute;
 const resp = selectedResponse;
@@ -56,6 +80,12 @@ const statusSelectValue = computed<string>({
 
 const showCustomStatus = computed(() => !isStandardCode.value || customMode.value);
 
+const pathParamNames = computed<string[]>(() => {
+  const endpoint = route.value?.endpoint || '';
+  const names = Array.from(endpoint.matchAll(/:([A-Za-z0-9_-]+)/g)).map((m) => m[1]);
+  return Array.from(new Set(names));
+});
+
 function syncHeadersFromResp(): void {
   headersText.value = (resp.value?.headers || []).map((h) => `${h.key}: ${h.value}`).join('\n');
 }
@@ -74,6 +104,10 @@ watch(
   () => [selectedRouteUuid.value, selectedRespIdx.value, resp.value?.uuid] as const,
   () => {
     if (route.value) ensureResponses(route.value);
+    if (resp.value) {
+      if (!Array.isArray(resp.value.rules)) resp.value.rules = [];
+      if (!resp.value.rulesOperator) resp.value.rulesOperator = 'OR';
+    }
     resetTransient();
   },
   { immediate: true }
@@ -83,6 +117,8 @@ watch(
   () => route.value?.uuid,
   () => {
     if (route.value) ensureResponses(route.value);
+    testQuery.value = '';
+    testPathParams.value = {};
   }
 );
 
@@ -175,6 +211,82 @@ function onResponseModeChange(e: Event): void {
   markDirty();
 }
 
+function addRule(): void {
+  if (!resp.value) return;
+  if (!Array.isArray(resp.value.rules)) resp.value.rules = [];
+  if (!resp.value.rulesOperator) resp.value.rulesOperator = 'OR';
+  resp.value.rules.push({
+    target: 'query',
+    modifier: '',
+    value: '',
+    invert: false,
+    operator: 'equals',
+  });
+  markDirty();
+}
+
+function removeRule(idx: number): void {
+  if (!resp.value?.rules) return;
+  resp.value.rules.splice(idx, 1);
+  markDirty();
+}
+
+function onRuleTargetChange(rule: MockRule): void {
+  if (ruleModifierDisabled(rule.target)) rule.modifier = '';
+  markDirty();
+}
+
+function ruleModifierDisabled(target: string): boolean {
+  return ['path', 'method', 'request_number'].includes(target);
+}
+
+function ruleNeedsValue(operator: string): boolean {
+  return operator !== 'null' && operator !== 'empty_array';
+}
+
+function ruleModifierPlaceholder(target: string): string {
+  switch (target) {
+    case 'query':
+      return 'nama query, cth: status';
+    case 'params':
+      return 'nama path param, cth: id';
+    case 'header':
+      return 'nama header, cth: X-User-Id';
+    case 'cookie':
+      return 'nama cookie';
+    case 'body':
+      return 'path JSON, cth: user.id (kosong = seluruh body)';
+    default:
+      return 'tidak perlu diisi';
+  }
+}
+
+function ruleValuePlaceholder(operator: string): string {
+  switch (operator) {
+    case 'regex':
+    case 'regex_i':
+      return 'pola regex, cth: ^6281.*';
+    case 'array_includes':
+      return 'nilai yang dicari di array';
+    case 'valid_json_schema':
+      return 'nama data bucket';
+    default:
+      return 'nilai yang diharapkan';
+  }
+}
+
+function resolvedEndpoint(): string {
+  if (!route.value) return '';
+  let endpoint = route.value.endpoint.replace(/^\/+/, '');
+  for (const name of pathParamNames.value) {
+    const val = (testPathParams.value[name] || '').trim();
+    if (!val) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    endpoint = endpoint.replace(new RegExp(':' + escaped + '(?=/|$)'), encodeURIComponent(val));
+  }
+  return endpoint;
+}
+
 function onDeleteResponse(): void {
   deleteSelectedResponse();
 }
@@ -195,11 +307,13 @@ async function testLive(): Promise<void> {
   testRespHeaders.value = '';
 
   const method = route.value.method.toUpperCase();
-  const endpoint = route.value.endpoint.replace(/^\/+/, '');
+  const endpoint = resolvedEndpoint();
+  const query = testQuery.value.trim().replace(/^\?/, '');
   const base = import.meta.env.DEV ? '/_mock/' : '/';
-  const url = base + endpoint;
+  const url = base + endpoint + (query ? `?${query}` : '');
+  const reqTarget = `/${endpoint}${query ? `?${query}` : ''}`;
 
-  testReqText.value = `${method} /${endpoint} HTTP/1.1\nHost: ${window.location.host}\nAccept: */*`;
+  testReqText.value = `${method} ${reqTarget} HTTP/1.1\nHost: ${window.location.host}\nAccept: */*`;
 
   const t0 = performance.now();
   try {
@@ -281,6 +395,7 @@ async function testLive(): Promise<void> {
               @click="onSelectResp(i)"
             >
               <span :style="{ color: codeColor(x.statusCode) }">{{ x.statusCode }}</span>
+              <span v-if="x.rules?.length" title="Response ini punya rule" style="color: var(--amber)">⚡</span>
               {{ x.label ? '· ' + x.label : '' }}{{ x.default ? ' ★' : '' }}
             </button>
             <button id="ed-add-resp" class="resp-tab" style="color: var(--emerald)" @click="addResponse">+ Response</button>
@@ -356,6 +471,58 @@ async function testLive(): Promise<void> {
           </button>
         </div>
 
+        <div class="field rules-field">
+          <div class="rules-head">
+            <label>Rules — kondisi request (opsional)</label>
+            <button id="ed-add-rule" class="btn btn-xs" @click="addRule">+ Tambah Rule</button>
+          </div>
+          <div v-if="!(resp.rules && resp.rules.length)" class="rules-empty">
+            Belum ada rule. Response ini dipakai jika tidak ada rule response lain yang cocok.
+          </div>
+          <template v-else>
+            <div class="rules-toolbar">
+              <span>Operator antar rule:</span>
+              <select
+                id="ed-rules-operator"
+                v-model="resp.rulesOperator"
+                class="sel"
+                style="width: 82px; padding: 0.25rem 0.45rem; font-size: 0.75rem"
+                @change="markDirty"
+              >
+                <option value="OR">OR</option>
+                <option value="AND">AND</option>
+              </select>
+              <span class="rules-hint">Response dicek berurutan; response pertama yang cocok yang dipakai.</span>
+            </div>
+            <div v-for="(rule, idx) in resp.rules" :key="idx" class="rule-row">
+              <select v-model="rule.target" class="sel rule-target" @change="onRuleTargetChange(rule)">
+                <option v-for="t in RULE_TARGETS" :key="t.value" :value="t.value">{{ t.label }}</option>
+              </select>
+              <input
+                v-model="rule.modifier"
+                class="inp mono rule-modifier"
+                :disabled="ruleModifierDisabled(rule.target)"
+                :placeholder="ruleModifierPlaceholder(rule.target)"
+                @input="markDirty"
+              />
+              <select v-model="rule.operator" class="sel rule-op" @change="markDirty">
+                <option v-for="op in RULE_OPERATORS" :key="op.value" :value="op.value">{{ op.label }}</option>
+              </select>
+              <input
+                v-if="ruleNeedsValue(rule.operator)"
+                v-model="rule.value"
+                class="inp mono rule-value"
+                :placeholder="ruleValuePlaceholder(rule.operator)"
+                @input="markDirty"
+              />
+              <label class="rule-invert" title="Invert hasil perbandingan">
+                <input v-model="rule.invert" type="checkbox" @change="markDirty" /> !
+              </label>
+              <button class="btn btn-danger btn-xs rule-del" title="Hapus rule" @click="removeRule(idx)">✕</button>
+            </div>
+          </template>
+        </div>
+
         <div class="field">
           <label>Response Headers (Key: Value per baris)</label>
           <textarea
@@ -385,6 +552,28 @@ async function testLive(): Promise<void> {
           <span id="test-status" class="mono" style="font-size: 0.82rem; font-weight: 700" :style="{ color: testStatusColor }">
             {{ testStatus }}
           </span>
+        </div>
+        <div class="test-request-bar">
+          <label v-for="p in pathParamNames" :key="p" class="test-field">
+            <span>Path :{{ p }}</span>
+            <input
+              v-model="testPathParams[p]"
+              class="inp mono"
+              style="width: 150px"
+              placeholder="nilai param"
+              @keyup.enter="testLive"
+            />
+          </label>
+          <label class="test-field" style="flex: 1; min-width: 200px">
+            <span>Query string</span>
+            <input
+              v-model="testQuery"
+              class="inp mono"
+              placeholder="key=value&key2=value2"
+              @keyup.enter="testLive"
+            />
+          </label>
+          <button class="btn btn-emerald btn-xs" style="height: 32px" @click="testLive">Kirim Ulang</button>
         </div>
         <div class="test-grid">
           <JsonCodeView

@@ -5,6 +5,7 @@ import TopBar from './components/TopBar.vue';
 import RouteSidebar from './components/RouteSidebar.vue';
 import RouteEditor from './components/RouteEditor.vue';
 import LogsModal from './components/LogsModal.vue';
+import ActiveUsersModal from './components/ActiveUsersModal.vue';
 import Toast from './components/Toast.vue';
 import { init, session } from './stores/mockoon';
 
@@ -23,5 +24,6 @@ onMounted(() => {
     </div>
   </div>
   <LogsModal v-if="session.authenticated" />
+  <ActiveUsersModal v-if="session.authenticated" />
   <Toast />
 </template>

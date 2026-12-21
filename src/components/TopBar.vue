@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { config, dirty, exportJson, importJsonText, logout, openLogs, save, saving } from '../stores/mockoon';
+import {
+  activeUsers,
+  activeUsersOpen,
+  config,
+  dirty,
+  exportJson,
+  importJsonText,
+  logout,
+  openLogs,
+  save,
+  saving,
+} from '../stores/mockoon';
 
 const fileInput = ref<HTMLInputElement | null>(null);
 
@@ -36,6 +47,10 @@ async function onImportChange(e: Event): Promise<void> {
       >Belum Disimpan</span>
     </div>
     <div class="topbar-actions">
+      <button id="btn-active-users" class="btn" title="Lihat user yang sedang aktif" @click="activeUsersOpen = true">
+        <span class="online-dot" aria-hidden="true"></span>
+        {{ activeUsers.length }} Online
+      </button>
       <button id="btn-logs" class="btn" @click="openLogs">Logs</button>
       <button id="btn-export" class="btn" @click="exportJson">Export JSON</button>
       <button id="btn-import" class="btn" @click="pickImport">Import JSON</button>

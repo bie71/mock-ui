@@ -48,6 +48,59 @@ const MIME_TYPES: Record<string, string> = {
 
 let logsClearedAt: string | null = null;
 
+interface PresenceEntry {
+  username: string;
+  role: string;
+  lastSeen: number;
+}
+
+const PRESENCE_TTL_MS = 60_000;
+const presence = new Map<string, PresenceEntry>();
+
+function touchPresence(session: Session): void {
+  presence.set(session.token, {
+    username: session.username,
+    role: session.role,
+    lastSeen: Date.now(),
+  });
+}
+
+function listActiveUsers(currentToken: string): Array<{
+  username: string;
+  role: string;
+  lastSeen: string;
+  current: boolean;
+}> {
+  const now = Date.now();
+  const byUser = new Map<string, { username: string; role: string; lastSeen: number; current: boolean }>();
+  for (const [token, entry] of presence) {
+    if (now - entry.lastSeen > PRESENCE_TTL_MS) {
+      presence.delete(token);
+      continue;
+    }
+    const existing = byUser.get(entry.username);
+    if (!existing) {
+      byUser.set(entry.username, {
+        username: entry.username,
+        role: entry.role,
+        lastSeen: entry.lastSeen,
+        current: token === currentToken,
+      });
+    } else {
+      existing.lastSeen = Math.max(existing.lastSeen, entry.lastSeen);
+      if (token === currentToken) existing.current = true;
+    }
+  }
+  return Array.from(byUser.values())
+    .sort((a, b) => b.lastSeen - a.lastSeen)
+    .map((u) => ({
+      username: u.username,
+      role: u.role,
+      lastSeen: new Date(u.lastSeen).toISOString(),
+      current: u.current,
+    }));
+}
+
 function sendJson(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -89,12 +142,14 @@ async function getAuthSession(req: Request): Promise<Session | null> {
       permissions?: Record<string, boolean>;
     };
     if (!data?.authenticated) return null;
-    return {
+    const session: Session = {
       username: data.username || '',
       role: data.role || 'mock_user',
       permissions: data.permissions || {},
       token,
     };
+    touchPresence(session);
+    return session;
   } catch {
     return null;
   }
@@ -221,6 +276,7 @@ const server = Bun.serve({
         const cookies = parseCookies(req.headers.get('cookie') || '');
         const token = cookies[COOKIE_NAME];
         if (token) {
+          presence.delete(token);
           fetch(`${AUTH_API_URL}/v1/auth/logout`, {
             method: 'POST',
             headers: {
@@ -240,6 +296,12 @@ const server = Bun.serve({
         const session = await getAuthSession(req);
         if (!session) {
           return jsonError(401, 'Unauthorized');
+        }
+
+        // Currently active users (heartbeat via authenticated polling)
+        if (method === 'GET' && pathname === '/api/active-users') {
+          const active = listActiveUsers(session.token);
+          return sendJson({ active, count: active.length });
         }
 
         // GET full mockoon config

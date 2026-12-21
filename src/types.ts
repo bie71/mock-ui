@@ -1,3 +1,11 @@
+export interface MockRule {
+  target: string;
+  modifier: string;
+  value: string;
+  invert?: boolean;
+  operator: string;
+}
+
 export interface MockResponse {
   uuid: string;
   body: string;
@@ -7,7 +15,7 @@ export interface MockResponse {
   headers?: { key: string; value: string }[];
   filePath?: string;
   sendFileAsBody?: boolean;
-  rules?: unknown[];
+  rules?: MockRule[];
   rulesOperator?: string;
   disableTemplating?: boolean;
   fallbackTo404?: boolean;
@@ -53,4 +61,11 @@ export interface Session {
   user: string | null;
   role: string | null;
   permissions: Record<string, boolean> | null;
+}
+
+export interface ActiveUser {
+  username: string;
+  role: string;
+  lastSeen: string;
+  current: boolean;
 }

@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { api, onUnauthorized } from '../lib/api';
-import type { MockConfig, MockFolder, MockResponse, MockRoute, Session } from '../types';
+import type { ActiveUser, MockConfig, MockFolder, MockResponse, MockRoute, Session } from '../types';
 
 const emptySession = (): Session => ({ authenticated: false, user: null, role: null, permissions: null });
 
@@ -16,6 +16,37 @@ export const logsOpen = ref(false);
 export const logsText = ref('');
 export const logsLoading = ref(false);
 export const saving = ref(false);
+export const activeUsers = ref<ActiveUser[]>([]);
+export const activeUsersOpen = ref(false);
+
+let presenceTimer: ReturnType<typeof setInterval> | undefined;
+
+export async function fetchActiveUsers(): Promise<void> {
+  if (!session.value.authenticated) return;
+  try {
+    const res = await api('/api/active-users');
+    if (!res.ok) return;
+    const data = (await res.json()) as { active?: ActiveUser[] };
+    activeUsers.value = Array.isArray(data.active) ? data.active : [];
+  } catch {
+    /* ignore transient presence errors */
+  }
+}
+
+function startPresencePolling(): void {
+  if (presenceTimer) clearInterval(presenceTimer);
+  void fetchActiveUsers();
+  presenceTimer = setInterval(() => {
+    void fetchActiveUsers();
+  }, 15000);
+}
+
+function stopPresencePolling(): void {
+  if (presenceTimer) clearInterval(presenceTimer);
+  presenceTimer = undefined;
+  activeUsers.value = [];
+  activeUsersOpen.value = false;
+}
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -214,6 +245,7 @@ export function addResponse(): void {
     label: 'New',
     headers: [],
     rules: [],
+    rulesOperator: 'OR',
     default: false,
   });
   selectedRespIdx.value = route.responses.length - 1;
@@ -243,6 +275,7 @@ export function selectRoute(uuid: string): void {
 }
 
 export function resetState(): void {
+  stopPresencePolling();
   session.value = emptySession();
   config.value = null;
   selectedRouteUuid.value = null;
@@ -265,6 +298,7 @@ export async function init(): Promise<void> {
     session.value = me;
     if (!me.authenticated) return;
     await loadConfig();
+    startPresencePolling();
   } catch {
     resetState();
   }
@@ -285,6 +319,7 @@ export async function login(username: string, password: string): Promise<string 
     permissions: (data as { permissions?: Record<string, boolean> }).permissions || {},
   };
   await loadConfig();
+  startPresencePolling();
   return null;
 }
 
