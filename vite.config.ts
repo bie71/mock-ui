@@ -9,7 +9,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/_ui': {
+      '/_ui/api': {
         target: 'http://127.0.0.1:3002',
         changeOrigin: false,
       },
